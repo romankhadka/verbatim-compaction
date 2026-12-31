@@ -8,6 +8,8 @@ It is a port of [fast-jev-compaction](https://github.com/tamaratran/fast-jev-com
 
 **Your session text goes to other companies.** On each compaction the plugin sends your messages, Claude's messages, and the inputs of tool calls (commands, file paths, edit contents) to the company behind your key: Perplexity; OpenRouter, which passes them to Perplexity; or OpenCode, for TypeSafe's Jev model. Tool outputs are not sent, only their size and whether they failed. Long histories are shortened to fit. Do not use this plugin on sessions that you may not share with these companies.
 
+**Known secrets are hidden first.** Before the text leaves your computer, the plugin replaces API keys in common formats, private keys, passwords in URLs, and values with names like `password`, `token` or `api_key` with `[hidden]`. Your session keeps the original text. This cannot find every secret: a password in a plain sentence, such as "the password is …", is still sent.
+
 - **Perplexity key:** Perplexity says that [zero data retention is not the default](https://docs.perplexity.ai/docs/resources/privacy-security.md).
 - **OpenRouter key:** every request asks for [zero data retention](https://openrouter.ai/docs/guides/features/zdr.md) (`provider.zdr: true`), so OpenRouter uses only endpoints that it lists as such. Its page names an exception for suspected child sexual abuse material.
 - **OpenCode key:** OpenCode says that its providers [keep nothing, with listed exceptions](https://opencode.ai/docs/console/models/#privacy). Jev is not on that list, but the [Go privacy table](https://opencode.ai/docs/console/go/#privacy) does not name it either. The plugin cannot ask for zero data retention there. Gemini and GPT decision models do keep requests.
@@ -145,6 +147,7 @@ With a Perplexity model, I estimate about 23,000 tokens, or $0.0005, for an aver
 
 ## Changes from fast-jev-compaction 0.3.0
 
+- Known secrets are hidden before the text is sent.
 - Perplexity's decider models, direct or through OpenRouter, or Jev through OpenCode. The plugin reads no TypeSafe key.
 - `maxRequestTokens` is 100,000 instead of 30,000 for Perplexity's models, so the history is sent fewer times.
 - Clearer messages when the built-in summary runs.

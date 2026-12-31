@@ -1,7 +1,7 @@
 {
   "name": "verbatim-compaction",
   "displayName": "Verbatim Compaction",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Claude Code plugin that compacts a session by removing old tool calls and results. A decider model (Perplexity or Jev) picks what to remove; everything kept stays word for word.",
   "author": {
     "name": "Roman Khadka",

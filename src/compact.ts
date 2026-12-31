@@ -1,3 +1,4 @@
+import { redactMessages, redactText } from './redact.js';
 import { noulAnswer } from './request.js';
 import { collectToolCalls, estimateTokens, fitState } from './state.js';
 import type {
@@ -251,7 +252,8 @@ function count(decisions: readonly CallDecision[], reason: CallDecision['reason'
  * Compacts a transcript by asking the decider, for every tool call outside the pinned
  * first and newest messages, whether the call and whether its result must
  * stay. The whole history (results omitted, fitted into `maxStateTokens`) is
- * sent as state with every batch of questions. Throws when the decider fails or the
+ * sent as state with every batch of questions, with known secrets hidden. Throws
+ * when the decider fails or the
  * history cannot be fitted; the caller decides whether to fall back.
  */
 export async function compact(
@@ -269,7 +271,12 @@ export async function compact(
   let batches: ToolCall[][] = [];
   const answers = new Map<string, CallAnswer>();
   if (candidates.length > 0) {
-    const state = fitState(messages, calls, resolved);
+    // Before anything is shortened: a key that was cut no longer matches a pattern.
+    const sendable = redactMessages(messages);
+    const state = fitState(sendable, collectToolCalls(sendable, resolved.preserveRecentMessages), {
+      ...resolved,
+      goal: redactText(resolved.goal),
+    });
     fitted = state;
     batches = batchCalls(candidates, state.tokens, resolved);
     const answered = await Promise.all(
