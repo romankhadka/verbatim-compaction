@@ -198,6 +198,25 @@ export async function compactSession(
   return { result, messages: toSessionMessages(messages, result.messages) };
 }
 
+const POINTER_START = '[verbatim-compaction removed';
+
+/**
+ * Adds one line at the end that says what was removed and where the full
+ * history is, and drops the line of an earlier compaction. The built-in summary
+ * has the same pointer; without it Claude has no sign that removed output exists.
+ */
+export function withPointer(
+  messages: readonly SessionMessage[],
+  result: CompactResult,
+  transcriptPath: string,
+): SessionMessage[] {
+  const kept = messages.filter((m) => !(m.role === 'user' && m.text.startsWith(POINTER_START)));
+  const { callsDropped, resultsDropped } = result.stats;
+  if (!transcriptPath || callsDropped + resultsDropped === 0) return kept;
+  const text = `${POINTER_START} ${callsDropped} old tool calls and shortened ${resultsDropped} old tool results. The full history, with every tool output, is in ${transcriptPath}. When you need something from it that you no longer see, search that file; it is large, so do not read all of it.]`;
+  return [...kept, { role: 'user', text, toolUses: [] }];
+}
+
 function percent(ratio: number): string {
   return `${Math.round(ratio * 100)}%`;
 }
@@ -316,7 +335,8 @@ export const register: Register = (on: On, options: PluginOptions) => {
         $,
         `kept ${messages.length}/${event.messages.length} messages, no summary (${summarize(result)})`,
       );
-      return { messages };
+      const { transcriptPath } = await $.session.info();
+      return { messages: withPointer(messages, result, transcriptPath) };
     } catch (error) {
       notify(
         $,

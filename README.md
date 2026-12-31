@@ -103,7 +103,8 @@ The test uses a few short Haiku requests on your Claude account and one decider 
 1. It pairs each tool call with its result. Calls in the first message and in the newest 6 messages are never touched.
 2. It sends the history, without tool outputs, and two questions for each older call: does the call still matter, and is its full output still needed?
 3. It keeps the call and its output, keeps the call with the first 300 characters of its output, or removes both.
-4. If this removes less than 25% of the text, the key is missing, or the request fails, Claude Code's built-in summary runs instead.
+4. It adds one line at the end that says how much was removed and where Claude Code keeps the full history on your computer, so Claude can search there for removed output.
+5. If this removes less than 25% of the text, the key is missing, or the request fails, Claude Code's built-in summary runs instead.
 
 It also asks Claude Code to compact when the context is 60% full.
 
@@ -116,6 +117,22 @@ It also asks Claude Code to compact when the context is 60% full.
 | `using the built-in summary: only 12% reduction ...` | The cut was below `minReductionRatio`. |
 | `using the built-in summary (PERPLEXITY_API_KEY, OPENROUTER_API_KEY, OPENCODE_API_KEY: none is configured)` | Claude Code did not see a key. Start it from a terminal that has the key. |
 | `using the built-in summary (OpenRouter request failed (401) ...)` | The provider refused the request. The number and text say why. |
+
+## Test against the built-in summary
+
+I tested this on 2026-12-31 with Sonnet 5.6: 5 made-up coding sessions of about 86,000 tokens, 3 runs for each way. After the compaction, Claude had to write a file with 12 facts from the session, write a function that follows 4 rules, and do a rename that I had asked for earlier. A script gave up to 20 points.
+
+| Way | Mean points | Runs with 20 of 20 | Median time to compact |
+|---|---|---|---|
+| No compaction | 20.0 | 15 of 15 | |
+| Built-in summary | 20.0 | 15 of 15 | 13.7 s |
+| This plugin, Perplexity | 20.0 | 15 of 15 | 6.2 s |
+| This plugin, Jev through OpenCode | 19.9 | 14 of 15 | 0.9 s |
+
+- The plugin was faster. It was **not better** than the built-in summary at the work itself.
+- Version 0.4.0 scored 19.5 (Perplexity) and 19.1 (Jev). It lost values from a command that could not run again. The line in step 4 above came from that result, and I tested it on the same sessions.
+- The one point lost with Jev was a wrong number for one of those values.
+- The test is small, the sessions are made up and repetitive, and most ways reached the maximum. It cannot show small differences, and it says nothing about long real sessions.
 
 ## Cost
 
@@ -148,6 +165,7 @@ With a Perplexity model, I estimate about 23,000 tokens, or $0.0005, for an aver
 ## Changes from fast-jev-compaction 0.3.0
 
 - Known secrets are hidden before the text is sent.
+- One added line tells Claude where the full history is.
 - Perplexity's decider models, direct or through OpenRouter, or Jev through OpenCode. The plugin reads no TypeSafe key.
 - `maxRequestTokens` is 100,000 instead of 30,000 for Perplexity's models, so the history is sent fewer times.
 - Clearer messages when the built-in summary runs.

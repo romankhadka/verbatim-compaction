@@ -9,6 +9,7 @@ import {
   resolveHookConfig,
   summarize,
   toSessionMessages,
+  withPointer,
 } from '../hooks/verbatim-compaction.ts';
 import { OPENCODE, OPENCODE_GO, PERPLEXITY } from '../src/request.js';
 import { applyDecisions, collectToolCalls, decideCall, type Message } from '../src/index.js';
@@ -222,6 +223,17 @@ describe('compactSession', () => {
     ]);
     expect(lines.every((line) => line.length <= 60)).toBe(true);
     expect(decisionLogLines({ ...output, decisions: [] })).toEqual(['decisions: (none)']);
+  });
+
+  it('ends with one line that points to the full history', async () => {
+    const config = resolveHookConfig({ preserveRecentMessages: 1 });
+    const { result: output, messages } = await compactSession(transcript(), config, KEY, deciderFetch(() => 0.1));
+    const once = withPointer(messages, output, '/x/session.jsonl');
+    expect(once.slice(0, -1)).toEqual(messages);
+    expect(once.at(-1)).toMatchObject({ role: 'user', toolUses: [] });
+    expect(once.at(-1)!.text).toMatch(/removed 2 old tool calls .* in \/x\/session\.jsonl\./);
+    expect(withPointer(once, output, '/x/session.jsonl')).toEqual(once);
+    expect(withPointer(messages, output, '')).toEqual(messages);
   });
 
   it('throws on a missing key and on failed requests so the hook falls back', async () => {
