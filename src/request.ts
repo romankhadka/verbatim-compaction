@@ -1,7 +1,32 @@
 import type { DeciderAnswer, DeciderQuestions, DeciderResponse, DeciderState } from './types.js';
 
-export const DECISIONS_URL = 'https://api.perplexity.ai/v1/decisions';
-export const DEFAULT_MODEL = 'pplx-decider-v1.3';
+/** Where a decision request goes. */
+export interface Provider {
+  name: string;
+  url: string;
+  defaultModel: string;
+  /** Extra top-level fields for every request body. */
+  body?: Record<string, unknown>;
+}
+
+export const PERPLEXITY: Provider = {
+  name: 'Perplexity',
+  url: 'https://api.perplexity.ai/v1/decisions',
+  defaultModel: 'pplx-decider-v1.3',
+};
+
+export const OPENROUTER: Provider = {
+  name: 'OpenRouter',
+  url: 'https://openrouter.ai/api/v1/decisions',
+  defaultModel: 'perplexity/pplx-decider-v1.2',
+  // Only endpoints with zero data retention may serve the request.
+  body: { provider: { zdr: true } },
+};
+
+/** OpenRouter keys start with `sk-or-`; every other key goes to Perplexity. */
+export function providerFor(apiKey: string): Provider {
+  return apiKey.startsWith('sk-or-') ? OPENROUTER : PERPLEXITY;
+}
 
 export interface DeciderRequest {
   url: string;
@@ -15,22 +40,23 @@ export function buildDecisionRequest(
   params: {
     apiKey: string;
     model?: string;
-    baseUrl?: string;
   },
   state: DeciderState,
   questions: DeciderQuestions,
 ): DeciderRequest {
+  const provider = providerFor(params.apiKey);
   return {
-    url: params.baseUrl ?? DECISIONS_URL,
+    url: provider.url,
     method: 'POST',
     headers: {
       authorization: `Bearer ${params.apiKey}`,
       'content-type': 'application/json',
     },
     body: JSON.stringify({
-      model: params.model ?? DEFAULT_MODEL,
+      model: params.model ?? provider.defaultModel,
       state,
       questions,
+      ...provider.body,
     }),
   };
 }
@@ -40,15 +66,16 @@ export function parseDecisionResponse(
   status: number,
   ok: boolean,
   text: string,
+  providerName: string,
 ): DeciderResponse {
   if (!ok) {
-    throw new Error(`Perplexity request failed (${status}): ${text.slice(0, 200)}`);
+    throw new Error(`${providerName} request failed (${status}): ${text.slice(0, 200)}`);
   }
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
   } catch {
-    throw new Error('Perplexity returned malformed JSON');
+    throw new Error(`${providerName} returned malformed JSON`);
   }
   if (
     parsed === null ||
@@ -57,7 +84,7 @@ export function parseDecisionResponse(
     parsed.answers === null ||
     typeof parsed.answers !== 'object'
   ) {
-    throw new Error('Perplexity response is missing answers');
+    throw new Error(`${providerName} response is missing answers`);
   }
   return parsed as DeciderResponse;
 }

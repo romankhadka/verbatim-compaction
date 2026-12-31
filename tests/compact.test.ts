@@ -401,10 +401,24 @@ describe('HTTP request', () => {
     });
   });
 
+  it('sends an OpenRouter key to OpenRouter and requires zero data retention', () => {
+    const request = buildDecisionRequest({ apiKey: 'sk-or-v1-x' }, 's', {});
+    expect(request.url).toBe('https://openrouter.ai/api/v1/decisions');
+    expect(request.headers.authorization).toBe('Bearer sk-or-v1-x');
+    expect(JSON.parse(request.body)).toEqual({
+      model: 'perplexity/pplx-decider-v1.2',
+      state: 's',
+      questions: {},
+      provider: { zdr: true },
+    });
+    const free = buildDecisionRequest({ apiKey: 'sk-or-v1-x', model: 'perplexity/pplx-decider-v1.3:free' }, 's', {});
+    expect(JSON.parse(free.body)).toMatchObject({ model: 'perplexity/pplx-decider-v1.3:free', provider: { zdr: true } });
+  });
+
   it('rejects failed and malformed responses', () => {
-    expect(() => parseDecisionResponse(500, false, 'boom')).toThrow(/500/);
-    expect(() => parseDecisionResponse(200, true, 'not json')).toThrow(/malformed/);
-    expect(() => parseDecisionResponse(200, true, '{}')).toThrow(/missing answers/);
-    expect(parseDecisionResponse(200, true, '{"answers":{}}')).toEqual({ answers: {} });
+    expect(() => parseDecisionResponse(500, false, 'boom', 'OpenRouter')).toThrow(/OpenRouter request failed \(500\)/);
+    expect(() => parseDecisionResponse(200, true, 'not json', 'OpenRouter')).toThrow(/malformed/);
+    expect(() => parseDecisionResponse(200, true, '{}', 'OpenRouter')).toThrow(/missing answers/);
+    expect(parseDecisionResponse(200, true, '{"answers":{}}', 'OpenRouter')).toEqual({ answers: {} });
   });
 });

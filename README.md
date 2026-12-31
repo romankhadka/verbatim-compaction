@@ -1,18 +1,21 @@
 # verbatim-compaction
 
-A Claude Code plugin that compacts a session by removing old tool calls and tool results. It does not write a summary. A Perplexity decider model (`pplx-decider-v1.3`) scores what is still needed, and everything that stays is word for word.
+A Claude Code plugin that compacts a session by removing old tool calls and tool results. It does not write a summary. A Perplexity decider model scores what is still needed, and everything that stays is word for word. It works with a Perplexity key or an OpenRouter key.
 
-It is a port of [fast-jev-compaction](https://github.com/tamaratran/fast-jev-compaction) 0.3.0 by tamaratran (MIT), which uses TypeSafe's Jev model. The method and most of the code come from that project. This is an independent project. It is not affiliated with Perplexity, Anthropic or TypeSafe.
+It is a port of [fast-jev-compaction](https://github.com/tamaratran/fast-jev-compaction) 0.3.0 by tamaratran (MIT), which uses TypeSafe's Jev model. The method and most of the code come from that project. This is an independent project. It is not affiliated with Perplexity, OpenRouter, Anthropic or TypeSafe.
 
 ## Before you install
 
-**Your session text goes to Perplexity.** On each compaction the plugin sends your messages, Claude's messages, and the inputs of tool calls (commands, file paths, edit contents) to `https://api.perplexity.ai/v1/decisions`. Tool outputs are not sent, only their size and whether they failed. Long histories are shortened to fit. Perplexity says that [zero data retention is not the default](https://docs.perplexity.ai/docs/resources/privacy-security.md). Do not use this plugin on sessions that you may not share with Perplexity.
+**Your session text goes to Perplexity.** On each compaction the plugin sends your messages, Claude's messages, and the inputs of tool calls (commands, file paths, edit contents) to Perplexity. With an OpenRouter key, they go to OpenRouter, which passes them to Perplexity. Tool outputs are not sent, only their size and whether they failed. Long histories are shortened to fit. Do not use this plugin on sessions that you may not share with these companies.
+
+- **Perplexity key:** Perplexity says that [zero data retention is not the default](https://docs.perplexity.ai/docs/resources/privacy-security.md).
+- **OpenRouter key:** every request asks for [zero data retention](https://openrouter.ai/docs/guides/features/zdr.md) (`provider.zdr: true`), so OpenRouter uses only endpoints that it lists as such. Its page names an exception for suspected child sexual abuse material.
 
 **There is no proof that it gives better results than the built-in summary.** I know of no controlled test on coding sessions. The plugin never removes conversation text, so a long chat can stay larger than a summary would be and compact again sooner.
 
 ## Install
 
-You need Claude Code with plugin hook modules (tested on 2.1.358) and a [Perplexity API key](https://console.perplexity.ai).
+You need Claude Code with plugin hook modules (tested on 2.1.358) and an API key from [Perplexity](https://console.perplexity.ai) or [OpenRouter](https://openrouter.ai/settings/keys).
 
 ```
 /plugin marketplace add romankhadka/verbatim-compaction
@@ -23,7 +26,11 @@ Set the key in the environment that starts Claude Code, or in the plugin's `apiK
 
 ```bash
 export PERPLEXITY_API_KEY=your-key
+# or
+export OPENROUTER_API_KEY=your-key
 ```
+
+If both are set, the plugin uses Perplexity. To use OpenRouter anyway, put its key in the `apiKey` option.
 
 Start a new session, then run `/compact`. Turn off other plugins that replace compaction, such as `fast-jev-compaction`.
 
@@ -39,8 +46,9 @@ Rules:
 - Never ask me to paste my API key into this chat. Never print it or write it to a repository.
 - Stop and tell me if a step fails. Do not report success before step 6 passes.
 
-1. Read the README in the source repository. Tell me in two sentences what the plugin sends to
-   Perplexity, and ask me if that is OK. Continue only after I agree.
+1. Read the README in the source repository. Tell me in two sentences what the plugin sends and to
+   whom, and ask me if that is OK. Ask if I want to use a Perplexity key or an OpenRouter key.
+   Continue only after I agree.
 
 2. Run `claude --version`. The plugin needs 2.1.287 or later. If it is older, ask me to update.
 
@@ -52,11 +60,12 @@ Rules:
    claude plugin install verbatim-compaction@verbatim-compaction
    Keep the default options.
 
-5. Check for the key without printing it:
+5. Check for the key without printing it. For OpenRouter, use OPENROUTER_API_KEY instead of
+   PERPLEXITY_API_KEY in every command of this step. If both keys are set, the plugin uses Perplexity.
    "$SHELL" -ic '[ -n "$PERPLEXITY_API_KEY" ] && echo "key is set" || echo "key is missing"'
-   If it is missing, tell me to create one at https://console.perplexity.ai and to run this in my
-   own terminal, not in this chat (use ~/.bashrc instead of ~/.zshenv if my shell is bash):
-   printf 'Perplexity key: '; read -rs k; echo; printf 'export PERPLEXITY_API_KEY=%s\n' "$k" >> ~/.zshenv; unset k
+   If it is missing, tell me to create one at https://console.perplexity.ai
+   or https://openrouter.ai/settings/keys, and to run this in my own terminal, not in this chat (use ~/.bashrc instead of ~/.zshenv if my shell is bash):
+   printf 'API key: '; read -rs k; echo; printf 'export PERPLEXITY_API_KEY=%s\n' "$k" >> ~/.zshenv; unset k
    Wait until I say that it is done, then check again.
 
 6. Test a real compaction on made-up files. Load the key into the shell first if this session
@@ -78,7 +87,7 @@ Rules:
    To undo the setup: claude plugin uninstall verbatim-compaction@verbatim-compaction
 ````
 
-The test uses a few short Haiku requests on your Claude account and one Perplexity request.
+The test uses a few short Haiku requests on your Claude account and one decider request.
 
 ## What it does
 
@@ -96,17 +105,27 @@ It also asks Claude Code to compact when the context is 60% full.
 | `kept 8/20 messages, no summary (75% reduction ...)` | The plugin compacted the session. |
 | `using the built-in summary: no old tool calls to remove, nothing was sent` | The chat had nothing for the plugin to remove. |
 | `using the built-in summary: only 12% reduction ...` | The cut was below `minReductionRatio`. |
-| `using the built-in summary (PERPLEXITY_API_KEY is not configured)` | Claude Code did not see the key. Start it from a terminal that has the key. |
+| `using the built-in summary (PERPLEXITY_API_KEY or OPENROUTER_API_KEY is not configured)` | Claude Code did not see a key. Start it from a terminal that has the key. |
+| `using the built-in summary (OpenRouter request failed (401) ...)` | The provider refused the request. The number and text say why. |
 
 ## Cost
 
-Perplexity charges [$0.02 per million input tokens](https://docs.perplexity.ai/docs/getting-started/pricing.md) for this model (checked 2026-12-31). I estimate about 23,000 tokens, or $0.0005, for an average compaction. That comes from an offline replay of 287 compactions from my own sessions.
+Checked on 2026-12-31:
+
+| Key | Default model | Price per million input tokens |
+|---|---|---|
+| Perplexity | `pplx-decider-v1.3` | [$0.02](https://docs.perplexity.ai/docs/getting-started/pricing.md) |
+| OpenRouter | `perplexity/pplx-decider-v1.2` | [$0.02](https://openrouter.ai/perplexity/pplx-decider-v1.2) |
+
+OpenRouter also lists `perplexity/pplx-decider-v1.3:free`, with a daily request limit and an end date of 2027-01-08. To use it, set the `model` option.
+
+ I estimate about 23,000 tokens, or $0.0005, for an average compaction. That comes from an offline replay of 287 compactions from my own sessions.
 
 ## Options
 
 | Option | Default | Meaning |
 |---|---|---|
-| `apiKey` | none | Perplexity key; `PERPLEXITY_API_KEY` is used when it is unset |
+| `apiKey` | none | Perplexity or OpenRouter key. A key that starts with `sk-or-` goes to OpenRouter. |
 | `keepThreshold` | `0.5` | Scores below this are removed. It is not tuned for this model. Lower it if Claude repeats commands. |
 | `preserveRecentMessages` | `6` | Newest messages that are never touched |
 | `compactAtPercent` | `60` | Context percentage that starts a compaction |
@@ -114,11 +133,11 @@ Perplexity charges [$0.02 per million input tokens](https://docs.perplexity.ai/d
 | `maxStateTokens` | `25000` | Estimated size limit for the history that is sent |
 | `maxRequestTokens` | `100000` | Estimated size limit for one request |
 | `truncateHeadChars` | `300` | Characters kept from a shortened output |
-| `model` | `pplx-decider-v1.3` | Perplexity decider model |
+| `model` | see [Cost](#cost) | Decider model, in the provider's own spelling |
 
 ## Changes from fast-jev-compaction 0.3.0
 
-- Perplexity's Decisions API instead of TypeSafe's API. The plugin reads no TypeSafe key.
+- Perplexity's decider models, direct or through OpenRouter, instead of TypeSafe's API. The plugin reads no TypeSafe key.
 - `maxRequestTokens` is 100,000 instead of 30,000, so the history is sent fewer times.
 - Clearer messages when the built-in summary runs.
 - Plugin only: the npm library, the client class and the demos are not included.

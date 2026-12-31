@@ -1,7 +1,7 @@
 {
   "name": "verbatim-compaction",
   "displayName": "Verbatim Compaction",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Claude Code plugin that compacts a session by removing old tool calls and results. A Perplexity decider model picks what to remove; everything kept stays word for word.",
   "author": {
     "name": "Roman Khadka",
@@ -14,13 +14,14 @@
     "compaction",
     "context",
     "hooks",
-    "decisions-api"
+    "decisions-api",
+    "openrouter"
   ],
   "userConfig": {
     "apiKey": {
       "type": "string",
-      "title": "Perplexity API key",
-      "description": "Leave unset to use the PERPLEXITY_API_KEY environment variable.",
+      "title": "Perplexity or OpenRouter API key",
+      "description": "Leave unset to use the PERPLEXITY_API_KEY or OPENROUTER_API_KEY environment variable. A key that starts with sk-or- goes to OpenRouter.",
       "sensitive": true
     },
     "keepThreshold": {
@@ -68,8 +69,7 @@
     "model": {
       "type": "string",
       "title": "Decider model",
-      "description": "Perplexity decider model name.",
-      "default": "pplx-decider-v1.3"
+      "description": "Leave unset for pplx-decider-v1.3 with a Perplexity key, or perplexity/pplx-decider-v1.2 with an OpenRouter key."
     }
   }
 }

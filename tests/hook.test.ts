@@ -5,6 +5,7 @@ import {
   decisionLog,
   decisionLogLines,
   fallbackReason,
+  getApiKey,
   resolveHookConfig,
   summarize,
   toSessionMessages,
@@ -53,6 +54,23 @@ function deciderFetch(answer: (name: string) => number, bodies: string[] = []) {
   };
 }
 
+describe('API key', () => {
+  const host = (env: Record<string, string>, settings: Record<string, string> = {}) => ({
+    env: { get: async (name: string) => env[name] },
+    settings: { read: async () => ({ env: settings }) },
+  });
+
+  it('prefers the option, then Perplexity, then OpenRouter', async () => {
+    const both = { PERPLEXITY_API_KEY: 'p', OPENROUTER_API_KEY: 'sk-or-o' };
+    expect(await getApiKey(host(both), { apiKey: 'option' })).toBe('option');
+    expect(await getApiKey(host(both), {})).toBe('p');
+    expect(await getApiKey(host({ OPENROUTER_API_KEY: 'sk-or-o' }), {})).toBe('sk-or-o');
+    expect(await getApiKey(host({ OPENROUTER_API_KEY: 'sk-or-o' }, { PERPLEXITY_API_KEY: 'p' }), {})).toBe('p');
+    expect(await getApiKey(host({}, { OPENROUTER_API_KEY: 'sk-or-s' }), {})).toBe('sk-or-s');
+    expect(await getApiKey(host({}), {})).toBeUndefined();
+  });
+});
+
 describe('plugin files', () => {
   it('names a hook module that exists', () => {
     const hooks = new URL('../hooks/', import.meta.url);
@@ -64,7 +82,7 @@ describe('plugin files', () => {
 
 describe('hook config', () => {
   it('reads userConfig values and falls back to defaults', () => {
-    expect(resolveHookConfig({})).toEqual({ compactAtPercent: 60, minReductionRatio: 0.25, model: 'pplx-decider-v1.3' });
+    expect(resolveHookConfig({})).toEqual({ compactAtPercent: 60, minReductionRatio: 0.25 });
     expect(
       resolveHookConfig({ apiKey: 'k', keepThreshold: 0.3, maxStateTokens: 1000, model: 'model-x', goal: 'g', compactAtPercent: 'no' }),
     ).toEqual({

@@ -9,7 +9,7 @@ import type {
 } from 'claude-code';
 
 import { compact, reductionRatio } from '../src/compact.js';
-import { buildDecisionRequest, DEFAULT_MODEL, parseDecisionResponse } from '../src/request.js';
+import { buildDecisionRequest, parseDecisionResponse, providerFor } from '../src/request.js';
 import type {
   CompactOptions,
   CompactResult,
@@ -22,7 +22,6 @@ import type {
 const HOOK_DEFAULTS = {
   compactAtPercent: 60,
   minReductionRatio: 0.25,
-  model: DEFAULT_MODEL,
 };
 
 export type HookFetchInit = {
@@ -44,7 +43,8 @@ export type HookConfig = CompactOptions & {
   apiKey?: string;
   compactAtPercent: number;
   minReductionRatio: number;
-  model: string;
+  /** Unset means the default model of the key's provider. */
+  model?: string;
 };
 
 function optionNumber(options: PluginOptions, key: string, fallback: number): number {
@@ -78,17 +78,18 @@ export function resolveHookConfig(options: PluginOptions): HookConfig {
       'minReductionRatio',
       HOOK_DEFAULTS.minReductionRatio,
     ),
-    model: optionString(options, 'model') ?? HOOK_DEFAULTS.model,
   };
   const apiKey = optionString(options, 'apiKey');
   if (apiKey) config.apiKey = apiKey;
+  const model = optionString(options, 'model');
+  if (model) config.model = model;
   const goal = optionString(options, 'goal');
   if (goal) config.goal = goal;
   return config;
 }
 
 /** A `DeciderAsker` over the engine's `$.http.fetch`. */
-export function deciderAsker(fetchFn: HookFetch, apiKey: string, model: string): DeciderAsker {
+export function deciderAsker(fetchFn: HookFetch, apiKey: string, model?: string): DeciderAsker {
   return {
     async ask(state, questions) {
       const request = buildDecisionRequest({ apiKey, model }, state, questions);
@@ -97,7 +98,7 @@ export function deciderAsker(fetchFn: HookFetch, apiKey: string, model: string):
         headers: request.headers,
         body: request.body,
       });
-      return parseDecisionResponse(response.status, response.ok, response.text);
+      return parseDecisionResponse(response.status, response.ok, response.text, providerFor(apiKey).name);
     },
   };
 }
@@ -167,7 +168,7 @@ export async function compactSession(
   config: HookConfig,
   fetchFn: HookFetch,
 ): Promise<SessionCompaction> {
-  if (!config.apiKey) throw new Error('PERPLEXITY_API_KEY is not configured');
+  if (!config.apiKey) throw new Error('PERPLEXITY_API_KEY or OPENROUTER_API_KEY is not configured');
   const result = await compact(messages, deciderAsker(fetchFn, config.apiKey, config.model), config);
   return { result, messages: toSessionMessages(messages, result.messages) };
 }
@@ -233,21 +234,24 @@ export function decisionLogLines(
   );
 }
 
-async function getApiKey(
+/** The `apiKey` option, then Perplexity's variable, then OpenRouter's. */
+export async function getApiKey(
   $: {
     env: { get: (name: string) => Promise<string | undefined> };
     settings: { read: () => Promise<Readonly<Record<string, unknown>>> };
   },
-  config: HookConfig,
+  config: Pick<HookConfig, 'apiKey'>,
 ): Promise<string | undefined> {
   if (config.apiKey) return config.apiKey;
-  const fromEnv = await $.env.get('PERPLEXITY_API_KEY');
-  if (fromEnv) return fromEnv;
-  const settings = await $.settings.read();
-  const env = settings['env'];
-  if (env && typeof env === 'object') {
-    const value = (env as Record<string, unknown>)['PERPLEXITY_API_KEY'];
-    if (typeof value === 'string' && value) return value;
+  const env = (await $.settings.read())['env'];
+  const fromSettings = env && typeof env === 'object' ? (env as Record<string, unknown>) : {};
+  for (const [name, value] of [
+    ['PERPLEXITY_API_KEY', await $.env.get('PERPLEXITY_API_KEY')],
+    ['OPENROUTER_API_KEY', await $.env.get('OPENROUTER_API_KEY')],
+  ] as const) {
+    if (value) return value;
+    const saved = fromSettings[name];
+    if (typeof saved === 'string' && saved) return saved;
   }
   return undefined;
 }
