@@ -8,8 +8,16 @@ import type {
   TurnCompleteInput,
 } from 'claude-code';
 
-import { compact, reductionRatio } from '../src/compact.js';
-import { buildDecisionRequest, parseDecisionResponse, providerFor } from '../src/request.js';
+import { compact, DEFAULT_OPTIONS, reductionRatio } from '../src/compact.js';
+import {
+  buildDecisionRequest,
+  type Credentials,
+  OPENCODE_GO,
+  OPENROUTER,
+  parseDecisionResponse,
+  PERPLEXITY,
+  providerFor,
+} from '../src/request.js';
 import type {
   CompactOptions,
   CompactResult,
@@ -89,16 +97,24 @@ export function resolveHookConfig(options: PluginOptions): HookConfig {
 }
 
 /** A `DeciderAsker` over the engine's `$.http.fetch`. */
-export function deciderAsker(fetchFn: HookFetch, apiKey: string, model?: string): DeciderAsker {
+export function deciderAsker(
+  fetchFn: HookFetch,
+  { apiKey, provider: first }: Credentials,
+  model?: string,
+): DeciderAsker {
   return {
     async ask(state, questions) {
-      const request = buildDecisionRequest({ apiKey, model }, state, questions);
-      const response = await fetchFn(request.url, {
-        method: request.method,
-        headers: request.headers,
-        body: request.body,
-      });
-      return parseDecisionResponse(response.status, response.ok, response.text, providerFor(apiKey).name);
+      const send = (provider: Credentials['provider']) => {
+        const { url, ...init } = buildDecisionRequest({ apiKey, provider, model }, state, questions);
+        return fetchFn(url, init);
+      };
+      let provider = first;
+      let response = await send(provider);
+      if (provider.fallback && (response.status === 401 || response.status === 403)) {
+        provider = provider.fallback;
+        response = await send(provider);
+      }
+      return parseDecisionResponse(response.status, response.ok, response.text, provider.name);
     },
   };
 }
@@ -166,10 +182,19 @@ export type SessionCompaction = {
 export async function compactSession(
   messages: readonly SessionMessage[],
   config: HookConfig,
+  credentials: Credentials | undefined,
   fetchFn: HookFetch,
 ): Promise<SessionCompaction> {
-  if (!config.apiKey) throw new Error('PERPLEXITY_API_KEY or OPENROUTER_API_KEY is not configured');
-  const result = await compact(messages, deciderAsker(fetchFn, config.apiKey, config.model), config);
+  if (!credentials) {
+    throw new Error('PERPLEXITY_API_KEY, OPENROUTER_API_KEY, OPENCODE_API_KEY: none is configured');
+  }
+  const result = await compact(messages, deciderAsker(fetchFn, credentials, config.model), {
+    ...config,
+    maxRequestTokens: Math.min(
+      config.maxRequestTokens ?? DEFAULT_OPTIONS.maxRequestTokens,
+      credentials.provider.maxRequestTokens ?? Infinity,
+    ),
+  });
   return { result, messages: toSessionMessages(messages, result.messages) };
 }
 
@@ -234,24 +259,25 @@ export function decisionLogLines(
   );
 }
 
-/** The `apiKey` option, then Perplexity's variable, then OpenRouter's. */
-export async function getApiKey(
+/** The `apiKey` option, then the first variable that is set: Perplexity's, OpenRouter's, OpenCode's. */
+export async function getCredentials(
   $: {
     env: { get: (name: string) => Promise<string | undefined> };
     settings: { read: () => Promise<Readonly<Record<string, unknown>>> };
   },
   config: Pick<HookConfig, 'apiKey'>,
-): Promise<string | undefined> {
-  if (config.apiKey) return config.apiKey;
+): Promise<Credentials | undefined> {
+  if (config.apiKey) return { apiKey: config.apiKey, provider: providerFor(config.apiKey) };
   const env = (await $.settings.read())['env'];
   const fromSettings = env && typeof env === 'object' ? (env as Record<string, unknown>) : {};
-  for (const [name, value] of [
-    ['PERPLEXITY_API_KEY', await $.env.get('PERPLEXITY_API_KEY')],
-    ['OPENROUTER_API_KEY', await $.env.get('OPENROUTER_API_KEY')],
+  // The engine reads the variable names from the source, so they must be literals here.
+  for (const [name, provider, value] of [
+    ['PERPLEXITY_API_KEY', PERPLEXITY, await $.env.get('PERPLEXITY_API_KEY')],
+    ['OPENROUTER_API_KEY', OPENROUTER, await $.env.get('OPENROUTER_API_KEY')],
+    ['OPENCODE_API_KEY', OPENCODE_GO, await $.env.get('OPENCODE_API_KEY')],
   ] as const) {
-    if (value) return value;
-    const saved = fromSettings[name];
-    if (typeof saved === 'string' && saved) return saved;
+    const apiKey = value || fromSettings[name];
+    if (typeof apiKey === 'string' && apiKey) return { apiKey, provider };
   }
   return undefined;
 }
@@ -275,13 +301,13 @@ export const register: Register = (on: On, options: PluginOptions) => {
 
   on('session.compact', async ($, event, next) => {
     try {
-      const config = { ...configured, apiKey: await getApiKey($, configured) };
-      const { result, messages } = await compactSession(event.messages, config, async (url, init) => {
+      const credentials = await getCredentials($, configured);
+      const { result, messages } = await compactSession(event.messages, configured, credentials, async (url, init) => {
         const response = await $.http.fetch(url, init);
         return { status: response.status, ok: response.ok, text: response.text };
       });
       for (const line of decisionLogLines(result)) $.ui.log(line);
-      const reason = fallbackReason(result, config.minReductionRatio);
+      const reason = fallbackReason(result, configured.minReductionRatio);
       if (reason) {
         notify($, reason);
         return next(event);

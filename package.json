@@ -1,8 +1,8 @@
 {
   "name": "verbatim-compaction",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
-  "description": "Claude Code plugin that compacts a session by removing old tool calls and results. A Perplexity decider model picks what to remove; everything kept stays word for word.",
+  "description": "Claude Code plugin that compacts a session by removing old tool calls and results. A decider model (Perplexity or Jev) picks what to remove; everything kept stays word for word.",
   "type": "module",
   "license": "MIT",
   "repository": {

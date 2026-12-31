@@ -8,7 +8,10 @@ import {
   decideCall,
   estimateTokens,
   fitState,
+  OPENCODE_GO,
+  OPENROUTER,
   parseDecisionResponse,
+  PERPLEXITY,
   reductionRatio,
   resolveOptions,
   type HistoryToolCall,
@@ -389,7 +392,7 @@ describe('compact', () => {
 
 describe('HTTP request', () => {
   it('builds a Decisions API request', () => {
-    const request = buildDecisionRequest({ apiKey: 'k' }, { a: 1 }, {
+    const request = buildDecisionRequest({ apiKey: 'k', provider: PERPLEXITY }, { a: 1 }, {
       q: { type: 'noul', instructions: 'x' },
     });
     expect(request.url).toBe('https://api.perplexity.ai/v1/decisions');
@@ -402,7 +405,7 @@ describe('HTTP request', () => {
   });
 
   it('sends an OpenRouter key to OpenRouter and requires zero data retention', () => {
-    const request = buildDecisionRequest({ apiKey: 'sk-or-v1-x' }, 's', {});
+    const request = buildDecisionRequest({ apiKey: 'sk-or-v1-x', provider: OPENROUTER }, 's', {});
     expect(request.url).toBe('https://openrouter.ai/api/v1/decisions');
     expect(request.headers.authorization).toBe('Bearer sk-or-v1-x');
     expect(JSON.parse(request.body)).toEqual({
@@ -411,8 +414,15 @@ describe('HTTP request', () => {
       questions: {},
       provider: { zdr: true },
     });
-    const free = buildDecisionRequest({ apiKey: 'sk-or-v1-x', model: 'perplexity/pplx-decider-v1.3:free' }, 's', {});
+    const free = buildDecisionRequest({ apiKey: 'sk-or-v1-x', provider: OPENROUTER, model: 'perplexity/pplx-decider-v1.3:free' }, 's', {});
     expect(JSON.parse(free.body)).toMatchObject({ model: 'perplexity/pplx-decider-v1.3:free', provider: { zdr: true } });
+  });
+
+  it('sends an OpenCode key to the Go plan with Jev', () => {
+    const request = buildDecisionRequest({ apiKey: 'c', provider: OPENCODE_GO }, 's', {});
+    expect(request.url).toBe('https://opencode.ai/inference/go/systemone/v1/systemone');
+    expect(request.headers['user-agent']).toBe('verbatim-compaction');
+    expect(JSON.parse(request.body)).toEqual({ model: 'jev-1.16', state: 's', questions: {} });
   });
 
   it('rejects failed and malformed responses', () => {

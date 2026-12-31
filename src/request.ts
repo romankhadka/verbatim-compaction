@@ -7,6 +7,16 @@ export interface Provider {
   defaultModel: string;
   /** Extra top-level fields for every request body. */
   body?: Record<string, unknown>;
+  /** Largest request, in estimated tokens, that the default model takes. */
+  maxRequestTokens?: number;
+  /** Where to ask again when this endpoint does not accept the key (401 or 403). */
+  fallback?: Provider;
+}
+
+/** A key and the provider it belongs to. */
+export interface Credentials {
+  apiKey: string;
+  provider: Provider;
 }
 
 export const PERPLEXITY: Provider = {
@@ -23,9 +33,29 @@ export const OPENROUTER: Provider = {
   body: { provider: { zdr: true } },
 };
 
-/** OpenRouter keys start with `sk-or-`; every other key goes to Perplexity. */
+/** Jev reads at most 64,000 tokens, and the token counts here are estimates. */
+const JEV = { defaultModel: 'jev-1.16', maxRequestTokens: 30_000 };
+
+/** OpenCode's pay-as-you-go endpoint. */
+export const OPENCODE: Provider = {
+  name: 'OpenCode',
+  url: 'https://opencode.ai/inference/systemone/v1/systemone',
+  ...JEV,
+};
+
+/** The OpenCode Go plan. Keys without the plan are refused here, so they go to `OPENCODE`. */
+export const OPENCODE_GO: Provider = {
+  name: 'OpenCode Go',
+  url: 'https://opencode.ai/inference/go/systemone/v1/systemone',
+  ...JEV,
+  fallback: OPENCODE,
+};
+
+/** The provider of a key that came without a variable name, by its prefix. */
 export function providerFor(apiKey: string): Provider {
-  return apiKey.startsWith('sk-or-') ? OPENROUTER : PERPLEXITY;
+  if (apiKey.startsWith('sk-or-')) return OPENROUTER;
+  if (apiKey.startsWith('pplx-')) return PERPLEXITY;
+  return OPENCODE_GO;
 }
 
 export interface DeciderRequest {
@@ -37,20 +67,18 @@ export interface DeciderRequest {
 
 /** The HTTP request for one decider call, for any fetch-like transport. */
 export function buildDecisionRequest(
-  params: {
-    apiKey: string;
-    model?: string;
-  },
+  params: Credentials & { model?: string },
   state: DeciderState,
   questions: DeciderQuestions,
 ): DeciderRequest {
-  const provider = providerFor(params.apiKey);
+  const { provider } = params;
   return {
     url: provider.url,
     method: 'POST',
     headers: {
       authorization: `Bearer ${params.apiKey}`,
       'content-type': 'application/json',
+      'user-agent': 'verbatim-compaction',
     },
     body: JSON.stringify({
       model: params.model ?? provider.defaultModel,

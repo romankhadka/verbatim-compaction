@@ -5,11 +5,12 @@ import {
   decisionLog,
   decisionLogLines,
   fallbackReason,
-  getApiKey,
+  getCredentials,
   resolveHookConfig,
   summarize,
   toSessionMessages,
 } from '../hooks/verbatim-compaction.ts';
+import { OPENCODE, OPENCODE_GO, PERPLEXITY } from '../src/request.js';
 import { applyDecisions, collectToolCalls, decideCall, type Message } from '../src/index.js';
 
 type SessionMessage = Message & { handle?: string };
@@ -60,14 +61,66 @@ describe('API key', () => {
     settings: { read: async () => ({ env: settings }) },
   });
 
-  it('prefers the option, then Perplexity, then OpenRouter', async () => {
-    const both = { PERPLEXITY_API_KEY: 'p', OPENROUTER_API_KEY: 'sk-or-o' };
-    expect(await getApiKey(host(both), { apiKey: 'option' })).toBe('option');
-    expect(await getApiKey(host(both), {})).toBe('p');
-    expect(await getApiKey(host({ OPENROUTER_API_KEY: 'sk-or-o' }), {})).toBe('sk-or-o');
-    expect(await getApiKey(host({ OPENROUTER_API_KEY: 'sk-or-o' }, { PERPLEXITY_API_KEY: 'p' }), {})).toBe('p');
-    expect(await getApiKey(host({}, { OPENROUTER_API_KEY: 'sk-or-s' }), {})).toBe('sk-or-s');
-    expect(await getApiKey(host({}), {})).toBeUndefined();
+  it('prefers the option, then Perplexity, then OpenRouter, then OpenCode', async () => {
+    const all = { PERPLEXITY_API_KEY: 'p', OPENROUTER_API_KEY: 'r', OPENCODE_API_KEY: 'c' };
+    const found = async (...args: Parameters<typeof getCredentials>) => {
+      const credentials = await getCredentials(...args);
+      return credentials && [credentials.apiKey, credentials.provider.name];
+    };
+    expect(await found(host(all), {})).toEqual(['p', 'Perplexity']);
+    expect(await found(host({ ...all, PERPLEXITY_API_KEY: '' }), {})).toEqual(['r', 'OpenRouter']);
+    expect(await found(host({ OPENCODE_API_KEY: 'c' }), {})).toEqual(['c', 'OpenCode Go']);
+    expect(await found(host({ OPENCODE_API_KEY: 'c' }, { PERPLEXITY_API_KEY: 'p' }), {})).toEqual(['p', 'Perplexity']);
+    expect(await found(host({}, { OPENCODE_API_KEY: 'c' }), {})).toEqual(['c', 'OpenCode Go']);
+    expect(await found(host({}), {})).toBeUndefined();
+    expect(await found(host(all), { apiKey: 'pplx-x' })).toEqual(['pplx-x', 'Perplexity']);
+    expect(await found(host(all), { apiKey: 'sk-or-x' })).toEqual(['sk-or-x', 'OpenRouter']);
+    expect(await found(host(all), { apiKey: 'sk-x' })).toEqual(['sk-x', 'OpenCode Go']);
+  });
+});
+
+describe('OpenCode', () => {
+  const key = { apiKey: 'c', provider: OPENCODE_GO };
+  const config = resolveHookConfig({ preserveRecentMessages: 1 });
+  const answer = deciderFetch(() => 0.1);
+  const run = async (refuse: (url: string) => number | undefined) => {
+    const urls: string[] = [];
+    const done = compactSession(transcript(), config, key, async (url, init) => {
+      urls.push(url);
+      const status = refuse(url);
+      return status ? { status, ok: false, text: 'refused' } : answer(url, init);
+    });
+    return { urls, error: await done.then(() => undefined, (e: Error) => e.message) };
+  };
+
+  it('uses the Go plan, and pay-as-you-go only when Go does not accept the key', async () => {
+    expect(await run(() => undefined)).toEqual({ urls: [OPENCODE_GO.url], error: undefined });
+    for (const status of [401, 403]) {
+      expect(await run((url) => (url === OPENCODE_GO.url ? status : undefined))).toEqual({
+        urls: [OPENCODE_GO.url, OPENCODE.url],
+        error: undefined,
+      });
+    }
+    const invalid = await run(() => 401);
+    expect(invalid.error).toMatch(/^OpenCode request failed \(401\)/);
+  });
+
+  it('never spends the pay-as-you-go balance when the Go limit is used up', async () => {
+    for (const status of [402, 429, 500]) {
+      const { urls, error } = await run(() => status);
+      expect(urls).toEqual([OPENCODE_GO.url]);
+      expect(error).toMatch(/^OpenCode Go request failed/);
+    }
+  });
+
+  it('keeps requests inside the token limit of Jev', async () => {
+    const messages = [message('user', 'start')];
+    for (let i = 0; i < 600; i++) {
+      messages.push(call(`c${i}`, 'Read', { file_path: `src/file-${i}.ts` }, 'x'), result(`c${i}`, 'x'));
+    }
+    const count = async (credentials: typeof key) =>
+      (await compactSession(messages, resolveHookConfig({ maxRequestTokens: 100_000 }), credentials, answer)).result.stats.requests;
+    expect(await count(key)).toBeGreaterThan(await count({ apiKey: 'p', provider: PERPLEXITY }));
   });
 });
 
@@ -96,6 +149,8 @@ describe('hook config', () => {
     });
   });
 });
+
+const KEY = { apiKey: 'k', provider: PERPLEXITY };
 
 describe('session message mapping', () => {
   it('returns the engine objects for untouched messages and handle-less copies for rebuilt ones', () => {
@@ -145,6 +200,7 @@ describe('compactSession', () => {
     const { result: output, messages } = await compactSession(
       transcript(),
       config,
+      KEY,
       deciderFetch((name) => (name === 'call_t2' || name === 'result_t2' ? 0.9 : 0.1), bodies),
     );
     expect(bodies).toHaveLength(1);
@@ -157,8 +213,8 @@ describe('compactSession', () => {
   });
 
   it('splits a long decision log into ui.log lines under the host limit', async () => {
-    const config = { ...resolveHookConfig({ preserveRecentMessages: 1 }), apiKey: 'k' };
-    const { result: output } = await compactSession(transcript(), config, deciderFetch(() => 0.1));
+    const config = resolveHookConfig({ preserveRecentMessages: 1 });
+    const { result: output } = await compactSession(transcript(), config, KEY, deciderFetch(() => 0.1));
     const lines = decisionLogLines(output, 60);
     expect(lines).toEqual([
       'decisions (1/2): t1:Read:drop_call/call=0.10/result=0.10',
@@ -170,25 +226,25 @@ describe('compactSession', () => {
 
   it('throws on a missing key and on failed requests so the hook falls back', async () => {
     const config = resolveHookConfig({ preserveRecentMessages: 1 });
-    await expect(compactSession(transcript(), config, deciderFetch(() => 0))).rejects.toThrow(/PERPLEXITY_API_KEY/);
+    await expect(compactSession(transcript(), config, undefined, deciderFetch(() => 0))).rejects.toThrow(/PERPLEXITY_API_KEY/);
     await expect(
-      compactSession(transcript(), { ...config, apiKey: 'k' }, async () => ({ status: 500, ok: false, text: 'x' })),
+      compactSession(transcript(), config, KEY, async () => ({ status: 500, ok: false, text: 'x' })),
     ).rejects.toThrow(/500/);
   });
 
   it('says why the built-in summary runs, and sends nothing without old tool calls', async () => {
     const bodies: string[] = [];
-    const config = { ...resolveHookConfig({}), apiKey: 'k' };
+    const config = resolveHookConfig({});
     const chat = [message('user', 'hi'), message('assistant', 'hello')];
-    const { result: empty } = await compactSession(chat, config, deciderFetch(() => 0, bodies));
+    const { result: empty } = await compactSession(chat, config, KEY, deciderFetch(() => 0, bodies));
     expect(bodies).toEqual([]);
     expect(fallbackReason(empty, 0.25)).toMatch(/no old tool calls to remove, nothing was sent/);
 
     const pinOne = { ...config, preserveRecentMessages: 1 };
-    const { result: kept } = await compactSession(transcript(), pinOne, deciderFetch(() => 0.9));
+    const { result: kept } = await compactSession(transcript(), pinOne, KEY, deciderFetch(() => 0.9));
     expect(fallbackReason(kept, 0.25)).toMatch(/only 0% reduction; 2 kept.*minimum is 25%/);
 
-    const { result: cut } = await compactSession(transcript(), pinOne, deciderFetch(() => 0.1));
+    const { result: cut } = await compactSession(transcript(), pinOne, KEY, deciderFetch(() => 0.1));
     expect(fallbackReason(cut, 0.25)).toBeUndefined();
   });
 });

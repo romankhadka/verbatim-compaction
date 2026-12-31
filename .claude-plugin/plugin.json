@@ -1,8 +1,8 @@
 {
   "name": "verbatim-compaction",
   "displayName": "Verbatim Compaction",
-  "version": "0.2.0",
-  "description": "Claude Code plugin that compacts a session by removing old tool calls and results. A Perplexity decider model picks what to remove; everything kept stays word for word.",
+  "version": "0.3.0",
+  "description": "Claude Code plugin that compacts a session by removing old tool calls and results. A decider model (Perplexity or Jev) picks what to remove; everything kept stays word for word.",
   "author": {
     "name": "Roman Khadka",
     "url": "https://github.com/romankhadka"
@@ -15,13 +15,14 @@
     "context",
     "hooks",
     "decisions-api",
-    "openrouter"
+    "openrouter",
+    "opencode"
   ],
   "userConfig": {
     "apiKey": {
       "type": "string",
-      "title": "Perplexity or OpenRouter API key",
-      "description": "Leave unset to use the PERPLEXITY_API_KEY or OPENROUTER_API_KEY environment variable. A key that starts with sk-or- goes to OpenRouter.",
+      "title": "Perplexity, OpenRouter or OpenCode API key",
+      "description": "Leave unset to use the PERPLEXITY_API_KEY, OPENROUTER_API_KEY or OPENCODE_API_KEY environment variable. A key that starts with pplx- goes to Perplexity, sk-or- to OpenRouter, and any other key to OpenCode.",
       "sensitive": true
     },
     "keepThreshold": {
@@ -57,7 +58,7 @@
     "maxRequestTokens": {
       "type": "number",
       "title": "Maximum decider request tokens",
-      "description": "Estimated token budget for state plus questions in one decider request.",
+      "description": "Estimated token budget for state plus questions in one decider request. At most 30000 with an OpenCode key.",
       "default": 100000
     },
     "truncateHeadChars": {
@@ -69,7 +70,7 @@
     "model": {
       "type": "string",
       "title": "Decider model",
-      "description": "Leave unset for pplx-decider-v1.3 with a Perplexity key, or perplexity/pplx-decider-v1.2 with an OpenRouter key."
+      "description": "Leave unset for pplx-decider-v1.3 with a Perplexity key, perplexity/pplx-decider-v1.2 with an OpenRouter key, or jev-1.16 with an OpenCode key."
     }
   }
 }
