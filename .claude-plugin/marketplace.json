@@ -1,0 +1,15 @@
+{
+  "name": "verbatim-compaction",
+  "description": "Marketplace for the verbatim-compaction plugin.",
+  "owner": {
+    "name": "Roman Khadka",
+    "url": "https://github.com/romankhadka"
+  },
+  "plugins": [
+    {
+      "name": "verbatim-compaction",
+      "source": "./",
+      "description": "Claude Code plugin that compacts a session by removing old tool calls and results. A Perplexity decider model picks what to remove; everything kept stays word for word."
+    }
+  ]
+}

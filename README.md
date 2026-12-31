@@ -1,0 +1,84 @@
+# verbatim-compaction
+
+A Claude Code plugin that compacts a session by removing old tool calls and tool results. It does not write a summary. A Perplexity decider model (`pplx-decider-v1.3`) scores what is still needed, and everything that stays is word for word.
+
+It is a port of [fast-jev-compaction](https://github.com/tamaratran/fast-jev-compaction) 0.3.0 by tamaratran (MIT), which uses TypeSafe's Jev model. The method and most of the code come from that project. This is an independent project. It is not affiliated with Perplexity, Anthropic or TypeSafe.
+
+## Before you install
+
+**Your session text goes to Perplexity.** On each compaction the plugin sends your messages, Claude's messages, and the inputs of tool calls (commands, file paths, edit contents) to `https://api.perplexity.ai/v1/decisions`. Tool outputs are not sent, only their size and whether they failed. Long histories are shortened to fit. Perplexity says that [zero data retention is not the default](https://docs.perplexity.ai/docs/resources/privacy-security.md). Do not use this plugin on sessions that you may not share with Perplexity.
+
+**There is no proof that it gives better results than the built-in summary.** I know of no controlled test on coding sessions. The plugin never removes conversation text, so a long chat can stay larger than a summary would be and compact again sooner.
+
+## Install
+
+You need Claude Code with plugin hook modules (tested on 2.1.358) and a [Perplexity API key](https://console.perplexity.ai).
+
+```
+/plugin marketplace add romankhadka/verbatim-compaction
+/plugin install verbatim-compaction@verbatim-compaction
+```
+
+Set the key in the environment that starts Claude Code, or in the plugin's `apiKey` option:
+
+```bash
+export PERPLEXITY_API_KEY=your-key
+```
+
+Start a new session, then run `/compact`. Turn off other plugins that replace compaction, such as `fast-jev-compaction`.
+
+## What it does
+
+1. It pairs each tool call with its result. Calls in the first message and in the newest 6 messages are never touched.
+2. It sends the history, without tool outputs, and two questions for each older call: does the call still matter, and is its full output still needed?
+3. It keeps the call and its output, keeps the call with the first 300 characters of its output, or removes both.
+4. If this removes less than 25% of the text, the key is missing, or the request fails, Claude Code's built-in summary runs instead.
+
+It also asks Claude Code to compact when the context is 60% full.
+
+## Messages
+
+| Message | Meaning |
+|---|---|
+| `kept 8/20 messages, no summary (75% reduction ...)` | The plugin compacted the session. |
+| `using the built-in summary: no old tool calls to remove, nothing was sent` | The chat had nothing for the plugin to remove. |
+| `using the built-in summary: only 12% reduction ...` | The cut was below `minReductionRatio`. |
+| `using the built-in summary (PERPLEXITY_API_KEY is not configured)` | Claude Code did not see the key. Start it from a terminal that has the key. |
+
+## Cost
+
+Perplexity charges [$0.02 per million input tokens](https://docs.perplexity.ai/docs/getting-started/pricing.md) for this model (checked 2026-12-31). I estimate about 23,000 tokens, or $0.0005, for an average compaction. That comes from an offline replay of 287 compactions from my own sessions.
+
+## Options
+
+| Option | Default | Meaning |
+|---|---|---|
+| `apiKey` | none | Perplexity key; `PERPLEXITY_API_KEY` is used when it is unset |
+| `keepThreshold` | `0.5` | Scores below this are removed. It is not tuned for this model. Lower it if Claude repeats commands. |
+| `preserveRecentMessages` | `6` | Newest messages that are never touched |
+| `compactAtPercent` | `60` | Context percentage that starts a compaction |
+| `minReductionRatio` | `0.25` | Smallest cut that replaces the built-in summary |
+| `maxStateTokens` | `25000` | Estimated size limit for the history that is sent |
+| `maxRequestTokens` | `100000` | Estimated size limit for one request |
+| `truncateHeadChars` | `300` | Characters kept from a shortened output |
+| `model` | `pplx-decider-v1.3` | Perplexity decider model |
+
+## Changes from fast-jev-compaction 0.3.0
+
+- Perplexity's Decisions API instead of TypeSafe's API. The plugin reads no TypeSafe key.
+- `maxRequestTokens` is 100,000 instead of 30,000, so the history is sent fewer times.
+- Clearer messages when the built-in summary runs.
+- Plugin only: the npm library, the client class and the demos are not included.
+
+## Development
+
+```bash
+npm ci --ignore-scripts
+npm run typecheck
+npm test
+npm run validate   # needs Claude Code; also type-checks the hook
+```
+
+## License
+
+MIT. See [LICENSE](LICENSE).

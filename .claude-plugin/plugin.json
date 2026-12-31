@@ -1,0 +1,75 @@
+{
+  "name": "verbatim-compaction",
+  "displayName": "Verbatim Compaction",
+  "version": "0.1.0",
+  "description": "Claude Code plugin that compacts a session by removing old tool calls and results. A Perplexity decider model picks what to remove; everything kept stays word for word.",
+  "author": {
+    "name": "Roman Khadka",
+    "url": "https://github.com/romankhadka"
+  },
+  "homepage": "https://github.com/romankhadka/verbatim-compaction",
+  "repository": "https://github.com/romankhadka/verbatim-compaction",
+  "license": "MIT",
+  "keywords": [
+    "compaction",
+    "context",
+    "hooks",
+    "decisions-api"
+  ],
+  "userConfig": {
+    "apiKey": {
+      "type": "string",
+      "title": "Perplexity API key",
+      "description": "Leave unset to use the PERPLEXITY_API_KEY environment variable.",
+      "sensitive": true
+    },
+    "keepThreshold": {
+      "type": "number",
+      "title": "Keep threshold",
+      "description": "Minimum decider probability that a tool call or tool result is still needed; below it the item is removed.",
+      "default": 0.5
+    },
+    "preserveRecentMessages": {
+      "type": "number",
+      "title": "Recent messages to preserve",
+      "description": "Number of newest messages pinned from compaction.",
+      "default": 6
+    },
+    "compactAtPercent": {
+      "type": "number",
+      "title": "Compaction percentage",
+      "description": "Context percentage at which turn.complete requests compaction.",
+      "default": 60
+    },
+    "minReductionRatio": {
+      "type": "number",
+      "title": "Minimum reduction ratio",
+      "description": "Minimum estimated character reduction required to replace history.",
+      "default": 0.25
+    },
+    "maxStateTokens": {
+      "type": "number",
+      "title": "Maximum decider state tokens",
+      "description": "Estimated token budget for the conversation state sent with every decider request.",
+      "default": 25000
+    },
+    "maxRequestTokens": {
+      "type": "number",
+      "title": "Maximum decider request tokens",
+      "description": "Estimated token budget for state plus questions in one decider request.",
+      "default": 100000
+    },
+    "truncateHeadChars": {
+      "type": "number",
+      "title": "Truncated tool result head",
+      "description": "Characters kept from a tool result whose full output is no longer needed; 0 keeps only the note.",
+      "default": 300
+    },
+    "model": {
+      "type": "string",
+      "title": "Decider model",
+      "description": "Perplexity decider model name.",
+      "default": "pplx-decider-v1.3"
+    }
+  }
+}
