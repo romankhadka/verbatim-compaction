@@ -27,6 +27,59 @@ export PERPLEXITY_API_KEY=your-key
 
 Start a new session, then run `/compact`. Turn off other plugins that replace compaction, such as `fast-jev-compaction`.
 
+## Instructions for your coding agent
+
+Copy this text into Claude Code. It installs the plugin, helps you set the key, and proves that a real compaction works.
+
+````text
+Set up the verbatim-compaction plugin for Claude Code and prove that it works end to end.
+Source: https://github.com/romankhadka/verbatim-compaction
+
+Rules:
+- Never ask me to paste my API key into this chat. Never print it or write it to a repository.
+- Stop and tell me if a step fails. Do not report success before step 6 passes.
+
+1. Read the README in the source repository. Tell me in two sentences what the plugin sends to
+   Perplexity, and ask me if that is OK. Continue only after I agree.
+
+2. Run `claude --version`. The plugin needs 2.1.287 or later. If it is older, ask me to update.
+
+3. Run `claude plugin list`. If another plugin that replaces compaction is enabled
+   (for example fast-jev-compaction), ask me before you disable it. Only one can be on.
+
+4. Install the plugin:
+   claude plugin marketplace add romankhadka/verbatim-compaction
+   claude plugin install verbatim-compaction@verbatim-compaction
+   Keep the default options.
+
+5. Check for the key without printing it:
+   "$SHELL" -ic '[ -n "$PERPLEXITY_API_KEY" ] && echo "key is set" || echo "key is missing"'
+   If it is missing, tell me to create one at https://console.perplexity.ai and to run this in my
+   own terminal, not in this chat (use ~/.bashrc instead of ~/.zshenv if my shell is bash):
+   printf 'Perplexity key: '; read -rs k; echo; printf 'export PERPLEXITY_API_KEY=%s\n' "$k" >> ~/.zshenv; unset k
+   Wait until I say that it is done, then check again.
+
+6. Test a real compaction on made-up files. Load the key into the shell first if this session
+   started before the key was set (for example: source ~/.zshenv). Then run:
+
+   d=$(mktemp -d) && cd "$d"
+   for i in 1 2 3 4 5 6; do seq 1 400 | sed "s/^/made-up file $i line /" > "notes$i.txt"; done
+   id=$(uuidgen | tr 'A-Z' 'a-z')
+   claude -p "Read notes1.txt to notes6.txt with the Read tool, one call at a time. Then reply: done" --session-id "$id" --model haiku --allowedTools Read < /dev/null
+   claude -p "Reply: ready" --resume "$id" --model haiku < /dev/null
+   claude -p "/compact" --resume "$id" --model haiku --debug-file "$d/debug.log" < /dev/null
+   grep -F '[verbatim-compaction] $.ui.log' "$d/debug.log"
+
+   Pass: a line says "kept X/Y messages, no summary".
+   Fail: a line says "using the built-in summary", or there is no line. Read the "Messages" table
+   in the README, fix the cause, and run the test again.
+
+7. Tell me the result line, and tell me to restart Claude Code from a terminal that has the key.
+   To undo the setup: claude plugin uninstall verbatim-compaction@verbatim-compaction
+````
+
+The test uses a few short Haiku requests on your Claude account and one Perplexity request.
+
 ## What it does
 
 1. It pairs each tool call with its result. Calls in the first message and in the newest 6 messages are never touched.
